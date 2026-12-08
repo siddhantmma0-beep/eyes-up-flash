@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Eyes-up">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Eyes-up flash</title>
+<style>
+/* VOICE: a gym scoreboard, nothing else on it
+   IDEA: the shot-clock digit on a dark arena board
+   PICTURE: one huge digit filling the phone screen, readable from 5 m
+   COLOUR and TYPE: arena black, hot orange digit, white controls; Archivo Black
+   LAYOUT: digit fills the screen; controls under it, hidden while running */
+@import url('https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;600&display=swap');
+:root{color-scheme:dark;--bg:#0b0b0c;--ink:#f4f4f5;--mut:#9a9aa3;--acc:#ff8a3d;--line:#2a2a30}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;height:100dvh;overscroll-behavior:none}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;display:flex;flex-direction:column;overflow-x:clip;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+#board{flex:1;display:flex;align-items:center;justify-content:center;min-height:26vh;position:relative}
+#digit{font-family:"Archivo Black",Impact,sans-serif;font-size:min(78vh,92vw);font-size:min(78dvh,92vw);line-height:1;color:var(--acc);visibility:hidden;font-variant-numeric:tabular-nums}
+#msg{position:absolute;inset:auto 0 18px;text-align:center;color:var(--mut);font-size:17px;padding:0 16px}
+#big{position:absolute;font-family:"Archivo Black",Impact,sans-serif;font-size:min(40vh,60vw);color:var(--ink)}
+.panel{padding:16px max(5vw,16px) 24px;border-top:1px solid var(--line);display:grid;gap:12px;max-width:720px;width:100%;margin:0 auto}
+h1{font-size:20px;margin:0}
+p{margin:0;color:var(--mut);font-size:15px}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+button{font:600 16px Inter,system-ui,sans-serif;min-height:48px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:#18181c;color:var(--ink);cursor:pointer}
+button.go{background:var(--acc);color:#1a0d02;border-color:var(--acc)}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#result{font-size:16px;color:var(--ink)}
+#result b{color:var(--acc);letter-spacing:4px}
+body.running .panel{display:none}
+@media (prefers-reduced-motion:no-preference){#digit.on{animation:pop .12s ease-out}@keyframes pop{from{transform:scale(.9)}to{transform:scale(1)}}}
+</style>
+</head>
+<body>
+<div id="board"><div id="digit">5</div><div id="big"></div><div id="msg">Prop the phone at head height, 4–5 m away, screen facing you.</div></div>
+<div class="panel">
+  <h1>Eyes-up flash</h1>
+  <p><b>Test:</b> 10 digits (1 to 5), each shown for 1 second at random gaps of 2.5–5 s. Call each one out loud while you dribble. If your eyes are on the ball, you miss it. Score = digits called correctly out of 10.</p>
+  <p><b>Drill:</b> keeps flashing until you tap the screen. Use it for number calls in the warm-up.</p>
+  <div class="row">
+    <button class="go" id="test">Start test (10)</button>
+    <button id="drill">Start drill</button>
+  </div>
+  <div id="result"></div>
+  <p>Tap the screen at any time to stop. The page tries to go full screen and keep the screen awake; if your phone still dims, turn auto-lock off. iPhone: tap Share, then "Add to Home Screen" and open it from there for full screen.</p>
+</div>
+<script>
+{
+  const digit = document.getElementById("digit"), big = document.getElementById("big"), msg = document.getElementById("msg"), result = document.getElementById("result");
+  let timers = [], running = false, seq = [], lock = null;
+  const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  function pick() { let d; do { d = 1 + Math.floor(Math.random() * 5); } while (seq.length && d === seq[seq.length - 1]); return d; }
+  function fsOn() { const el = document.documentElement, f = el.requestFullscreen || el.webkitRequestFullscreen; if (f && !(document.fullscreenElement || document.webkitFullscreenElement)) { try { const r = f.call(el, { navigationUI: "hide" }); r && r.catch && r.catch(() => {}); } catch (e) {} } }
+  function fsOff() { const x = document.exitFullscreen || document.webkitExitFullscreen; if (x && (document.fullscreenElement || document.webkitFullscreenElement)) { try { const r = x.call(document); r && r.catch && r.catch(() => {}); } catch (e) {} } }
+  async function wake() { try { lock = await navigator.wakeLock.request("screen"); } catch (e) { lock = null; } }
+  function stop(done) {
+    timers.forEach(clearTimeout); timers = []; running = false;
+    document.body.classList.remove("running"); digit.style.visibility = "hidden"; big.textContent = "";
+    msg.textContent = done ? "Done." : "Stopped.";
+    if (seq.length) result.innerHTML = (done ? "Test done. " : "") + "Sequence shown: <b>" + seq.join(" ") + "</b>" + (done ? "<br>Count how many you called correctly, out of 10, and send it to Claude." : "");
+    try { lock && lock.release(); } catch (e) {}
+    fsOff();
+  }
+  function flash(n, total) {
+    if (!running) return;
+    const d = pick(); seq.push(d);
+    digit.textContent = d; digit.style.visibility = "visible"; digit.classList.remove("on"); void digit.offsetWidth; digit.classList.add("on");
+    later(() => { digit.style.visibility = "hidden"; }, 1000);
+    if (total && n + 1 >= total) { later(() => stop(true), 2500); return; }
+    later(() => flash(n + 1, total), 1000 + rnd(total ? 1500 : 1000, total ? 4000 : 2000));
+  }
+  function start(total) {
+    seq = []; result.textContent = ""; running = true; fsOn(); wake();
+    document.body.classList.add("running"); msg.textContent = "Get ready. Tap the screen to stop.";
+    [5, 4, 3, 2, 1].forEach((c, i) => later(() => { big.textContent = c; }, i * 1000));
+    later(() => { big.textContent = ""; msg.textContent = total ? "Test running: call every digit." : "Drill running: tap to stop."; }, 5000);
+    later(() => flash(0, total), 5000 + rnd(1500, 3000));
+  }
+  document.addEventListener("visibilitychange", () => { if (running && document.visibilityState === "visible") wake(); });
+  document.getElementById("test").onclick = () => start(10);
+  document.getElementById("drill").onclick = () => start(0);
+  document.getElementById("board").onclick = () => { if (running) stop(false); };
+}
+</script>
+</body>
+</html>
